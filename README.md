@@ -90,6 +90,165 @@ performs no network fetch or decode. Cue failures and voice-limit drops return
 controlled status codes. The game must still render equivalent semantic and
 visual feedback; generated cues are never assessment-critical.
 
+## Collision-aware spatial playback
+
+The runtime now supports spatial speech/dialogue, local effects and ambience, streamed music,
+category mixing and authored room responses. Positions use the same right-handed, Y-up tuples as
+Plasius collision geometry; set `metersPerUnit` explicitly when a world unit is not a metre.
+The audio graph uses native HRTF panning and distance attenuation. `applyOcclusion` accepts
+**material-only** gain and low-pass cutoff, preventing duplicate distance attenuation.
+
+```ts
+const audio = createWebAudioRuntime({
+  featureEnabled: storedFlags.foundation,
+  occlusionEnabled: storedFlags.sfxOcclusion,
+  metersPerUnit: 1,
+  maximumVoices: 64,
+  maximumDecodedBytes: 128 * 1024 * 1024,
+  onCaption: event => captions.show(event),
+});
+
+// Inside the game's trusted start/unmute gesture:
+await audio.activate(navigator.userActivation.isActive);
+audio.setListenerPose({ position: camera.position, forward: camera.forward, up: camera.up });
+audio.setBusVolume("music", 0.6);
+
+await audio.execute({
+  type: "play", commandId: "forge-loop", category: "ambient", priority: "background",
+  issuedAtEpochMs: Date.now(),
+  asset: { assetId: "forge", kind: "buffer", uri: "/audio/forge.ogg" },
+  playback: { loop: true, volume: 0.6, fadeInSeconds: 0.2, reverbSend: 0.15 },
+  spatial: { emitterId: "forge", position: [12, 1.5, -8], refDistanceMeters: 2 },
+  caption: "A nearby forge is burning.",
+});
+
+// Move with the existing world transform update:
+audio.setEmitterPose("forge-loop", [12, 1.5, -7]);
+// Result of the independent collision-world solver:
+audio.applyOcclusion("forge-loop", { gain: 0.35, lowPassHz: 1800 });
+```
+
+### Connect the existing performance governor
+
+`@plasius/game-audio-spatial` owns the collision adapter, sampling and quality profiles.
+The renderer/physics host supplies the same immutable world snapshot used for collision.
+The following integration uses shared box colliders; the spatial package also documents its
+renderer triangle/BVH adapter for higher geometry fidelity.
+
+```ts
+import {
+  createSharedAabbCollisionWorld,
+  createAcousticOcclusionScheduler,
+  createAcousticPerformanceAdapter,
+} from "@plasius/game-audio-spatial";
+import { createQualityLadderAdapter } from "@plasius/gpu-performance";
+
+const world = createSharedAabbCollisionWorld({
+  getSnapshot: () => collisionWorld.acousticSnapshot,
+  metersPerUnit: 1,
+});
+const acoustics = createAcousticOcclusionScheduler({
+  world,
+  enabled: storedFlags.sfxOcclusion,
+  onEstimate: (commandId, estimate) => audio.applyOcclusion(commandId, estimate),
+});
+const adapter = createAcousticPerformanceAdapter(
+  options => createQualityLadderAdapter(options), acoustics,
+);
+governor.registerModule(adapter);
+acoustics.upsertEmitter({ id: "forge-loop", position: [12, 1.5, -8], radiusMeters: 0.4 });
+
+// In the existing host update, without awaiting collision work in the rendering loop:
+acoustics.setListener(camera.position);
+void acoustics.update(performance.now());
+```
+
+`collisionWorld.acousticSnapshot` above is a **host-owned adapter view**, not a method
+exported by the renderer. Populate it from the shared colliders and their acoustic bindings.
+Use the playback command ID as the scheduler ID. Supply
+`onVoiceEnded: ({ commandId }) => acoustics.removeEmitter(commandId)` when constructing
+the playback runtime, so natural completion, stop, disposal and cancellation remove the query work.
+Initialize the two objects before starting playback; their callbacks can close over the peer object.
+Register an emitter before submitting its unique playback command, and remove that registration if
+`execute()` returns any status other than `played`. Failed loads, expired commands and admission
+rejections need this result handling; `onVoiceEnded` is not a general command-result callback.
+Register each voice separately when several sounds share one entity emitter. If a host coalesces
+by entity ID, it must reference-count those voices. Both components expose independent `dispose()` methods.
+
+| Profile | Samples per source | Update cadence | Global query cap per update |
+|---|---:|---:|---:|
+| High (initial) | 9 | 20 Hz | 72 |
+| Balanced | 5 | 12 Hz | 40 |
+| Low | 1 | 5 Hz | 16 |
+
+These are maximum per-source cadences subject to the global budget and fair scheduling,
+not a promise that every source receives that update rate. They are initial authoring budgets,
+not measured device guarantees. The existing governor
+owns adaptation and hysteresis. Audio does not create an independent FPS controller or change
+sample rate during a quality change. Low quality retains wall occlusion.
+
+### Playback and mix behavior
+
+- `asset.kind: "stream"` uses a real media element and no full-file decode. It supports whole-track
+  loops, offset and playback rate. Precise loop regions, duration-limited starts and delayed starts
+  require buffered sources; stream requests for those features fail with a controlled outcome.
+- `kind: "tts"` is a playable generated speech URI. Speech synthesis, provider calls and credentials
+  stay in `@plasius/ai-speech`. For long generated speech, pass a stream asset with category `tts`.
+- Buffered sources support start delay, source offset, source-content duration, rate and loop regions.
+  Delays are relative to readiness, not a shared absolute music clock: independent loads do not
+  promise sample-synchronous stems. Use preloaded/batched host scheduling for that later feature.
+- Dialogue/TTS duck music to 25%, ambience to 35% and ordinary effects to 60%. Critical sounds and
+  System/UI cues are protected. Critical voices duck other non-protected sources to 25%.
+  Overlapping speech releases ducking only after the last speech source ends.
+- Every bus has its own volume and both dry and wet paths obey it. Master mute is immediate;
+  other gain/filter transitions are smoothed. Priority admission may replace a lower-priority source,
+  while equal-priority overflow returns `dropped-limit`.
+- `setReverbImpulseResponse(audioBuffer)` installs an authored room response at the context sample
+  rate; `null` disables it. Replacement is crossfaded. This is room convolution, not geometry-traced
+  reflections or diffraction. The output compressor controls peaks but is not a true-peak limiter.
+- `getSnapshot()` reports resource counts only. Captions remain local presentation data and are
+  deliberately absent from snapshots. The host should also provide its own visual event feedback.
+
+### Resource limits and lifecycle
+
+Defaults: 64 active/pending voices, 64 cached assets, 16 MiB compressed per asset,
+128 MiB decoded PCM **cache**, and 10-second fetch/decode/media-play timeout. Cache size
+is not a total browser-memory guarantee: playing buffers and browser decoder scratch space
+also consume memory. Timed-out native decodes cannot be forcibly cancelled; late results are
+ignored. At most eight underlying fetch/decode operations run per runtime; cancelled operations
+retain capacity until they actually settle. New loads receive a controlled failure under backpressure;
+there is no automatic retry. Fetches are deduplicated and stopped when their last waiting consumer cancels.
+
+`setFeatureEnabled(false)` stops sources and pending work. `setOcclusionEnabled(false)`
+restores neutral material filtering while retaining distance and panning. The host must propagate
+remote flag changes to both the playback runtime and the spatial scheduler. Additional music,
+TTS and System flags remain host policy. Mute keeps already-playing timelines but cancels pending
+commands, preventing a delayed sound from appearing unexpectedly after unmute.
+
+A context returned by `contextFactory` is owned by this runtime by default. Set
+`closeContextOnDispose: false` when sharing a context owned by the host. Activation and owned
+context teardown are bounded by `fetchTimeoutMs`; a failure plus cleanup can use two such bounds.
+
+Cross-origin streams require the asset server's CORS policy; the media element uses anonymous
+CORS before setting its source. A successful network request alone does not establish that a
+cross-origin media source is audible. Run real browser/asset checks on supported platforms.
+
+### Coordinated candidate and release order
+
+This branch consumes new portable contracts from the companion `game-audio` branch. The
+currently published `@plasius/game-audio@0.1.12` does not provide them. Local integration is
+validated with an unpublished archive of that branch; no archive/file/git dependency is committed.
+The browser PR must remain a draft until the core change is released through approved `cd.yml`,
+then its dependency minimum and lockfile must be updated to that actual released version and CI
+rerun. Publish the spatial package before the game host consumes its new adapter. No production
+feature flag is enabled by these changes.
+
+For optional real Chromium validation, install Playwright as local verification tooling and run
+`node scripts/verify-browser-audio.mjs` with a sibling spatial checkout. `PLAYWRIGHT_MODULE_PATH`
+and `CHROMIUM_PATH` allow an existing installation; `AUDIO_BROWSER_EVIDENCE` saves the measured
+result. The script renders native Web Audio samples and checks wall attenuation, low-pass loss,
+low-quality occlusion and disabled fallback; it is not a listening evaluation.
+
 ## Development
 
 ```bash

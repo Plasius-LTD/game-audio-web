@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Add collision-driven positional playback, streamed tracks, category mixing, smoothed material filters, speech/critical ducking and authored room convolution.
+- Bound pending voices, compressed transfers and decoded cache memory; cancel stopped/muted/disabled commands across asynchronous loading and prevent duplicate voice leaks.
+- Add high/balanced/low shared-world integration guidance, native browser rendering validation and lifecycle/graph regression coverage.
+- Coordinate browser consumption with the unpublished portable command additions in `@plasius/game-audio`; release dependency pinning remains a merge gate.
+
 - **Added**
   - (placeholder)
 

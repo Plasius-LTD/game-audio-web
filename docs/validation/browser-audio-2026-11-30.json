@@ -1,0 +1,72 @@
+{
+  "activation": {
+    "status": "ready",
+    "reasonCode": "web-audio-ready"
+  },
+  "sampleRate": 48000,
+  "clear": {
+    "rms": 0.05514492123892557,
+    "lowAmplitude": 0.07438272922200967,
+    "highAmplitude": 0.023433612501661354,
+    "queries": 9,
+    "estimatesApplied": 1,
+    "estimate": {
+      "gain": 1,
+      "lowPassHz": 20000,
+      "hardClipped": false,
+      "reasonCodes": [],
+      "sampledRays": 9,
+      "worldRevision": 1
+    }
+  },
+  "blockedHigh": {
+    "rms": 0.006661426971548243,
+    "lowAmplitude": 0.00941884691775949,
+    "highAmplitude": 0.000185852305247075,
+    "queries": 9,
+    "estimatesApplied": 1,
+    "estimate": {
+      "gain": 0.12303322943367759,
+      "lowPassHz": 2200,
+      "hardClipped": false,
+      "reasonCodes": [
+        "obstructed:stone"
+      ],
+      "sampledRays": 9,
+      "worldRevision": 1
+    }
+  },
+  "blockedLow": {
+    "rms": 0.0066677487197475665,
+    "lowAmplitude": 0.009427785477946012,
+    "highAmplitude": 0.00018602877623728027,
+    "queries": 1,
+    "estimatesApplied": 1,
+    "estimate": {
+      "gain": 0.12315000000000001,
+      "lowPassHz": 2200,
+      "hardClipped": false,
+      "reasonCodes": [
+        "obstructed:stone"
+      ],
+      "sampledRays": 1,
+      "worldRevision": 1
+    }
+  },
+  "occlusionDisabled": {
+    "rms": 0.05514492123892557,
+    "lowAmplitude": 0.07438272922200967,
+    "highAmplitude": 0.023433612501661354,
+    "queries": 0,
+    "estimatesApplied": 0,
+    "estimate": {
+      "gain": 1,
+      "lowPassHz": 20000,
+      "hardClipped": false,
+      "reasonCodes": [],
+      "sampledRays": 0,
+      "worldRevision": 1
+    }
+  },
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.0 Safari/537.36"
+}
