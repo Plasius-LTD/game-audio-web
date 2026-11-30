@@ -20,6 +20,28 @@ function fixture(fetchAsset = async () => new ArrayBuffer(8)) {
 }
 
 describe("category mixer", () => {
+  it("advances queued dialogue when the first speech asset fails", async () => {
+    let fail!: (reason: Error) => void;
+    let calls = 0;
+    const f = fixture(() => ++calls === 1 ? new Promise((_resolve, reject) => { fail = reject; }) : Promise.resolve(new ArrayBuffer(8)));
+    await f.runtime.activate(true);
+    const first = f.runtime.execute(f.play("failed-first", "tts"));
+    expect((await f.runtime.execute(f.play("queued-next", "tts"))).status).toBe("deferred");
+    fail(new Error("unavailable")); await first;
+    await vi.waitFor(() => expect(f.sources).toHaveLength(1));
+    await f.runtime.dispose();
+  });
+  it("bounds stream startup and cancels a pending media play on stop", async () => {
+    const f = fixture();
+    const media = { src: "", loop: false, currentTime: 0, crossOrigin: null as string | null, preload: "", onended: null, play: vi.fn(() => new Promise<void>(() => {})), pause: vi.fn(), load: vi.fn() };
+    f.context.createMediaElementSource = () => ({ connect: vi.fn(), disconnect: vi.fn() });
+    const runtime = createWebAudioRuntime({ featureEnabled: true, flags: { music: true }, contextFactory: () => f.context, mediaFactory: () => media, fetchTimeoutMs: 100 });
+    await runtime.activate(true);
+    const pending = runtime.execute({ ...f.play("pending-stream", "music"), asset: { assetId: "stream", kind: "stream", uri: "/music.ogg" } });
+    runtime.stopAll();
+    expect((await pending).status).toBe("stopped");
+    await runtime.dispose();
+  });
   it("streams music through the same graph and releases media resources", async () => {
     const f = fixture();
     const media = { src: "", loop: false, currentTime: 0, crossOrigin: null as string | null, preload: "", onended: null as ((event: Event) => void) | null, play: vi.fn(async () => {}), pause: vi.fn(), load: vi.fn() };

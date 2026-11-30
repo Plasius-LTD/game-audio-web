@@ -35,7 +35,9 @@ isolated from audio lifecycle failures. `dispose()` closes resources on route ex
 
 Decoded assets have byte/cache/voice limits and a shared fetch/decode deadline.
 Use `kind: "stream"` for long music; media fetch/codec behavior is browser-owned.
-Cross-origin streams require CORS. Pass semantic `fallback.caption` values;
+Cross-origin streams require CORS. Stream startup shares the configured loading
+deadline and stop cancellation; queued dialogue progresses after failed loading.
+Pass semantic `fallback.caption` values;
 captions are presentation data and are not logged by this package.
 
 [![npm version](https://img.shields.io/npm/v/@plasius/game-audio-web.svg)](https://www.npmjs.com/package/@plasius/game-audio-web)
