@@ -12,7 +12,7 @@
 
 ## Data flow
 
-A host creates one runtime with a feature decision, context factory and optional asset fetcher. `activate()` is called synchronously from a user gesture. The first play command fetches and decodes a bounded buffer, connects a source through the master gain, records the voice, and emits a caption. Stop commands target a command or bus. Muting changes only the master gain; rendering and captions continue.
+A host creates one runtime with a feature decision, context factory and optional asset fetcher. `activate()` is called synchronously from a user gesture. A play command reserves a voice, loads a bounded buffer or opens a media stream, connects the source through its voice processing and category bus, and emits a caption. Spatial commands add HRTF panning and collision-driven filtering. Stop commands target a command or bus. Muting changes only the master gain; rendering and captions continue.
 
 No credentials, user identifiers, learner source, or asset bodies are logged or returned in failures.
 
@@ -27,3 +27,7 @@ explicit stop and disposal disconnect both oscillator and gain nodes.
 Generated cues never fetch, decode, log, inspect learner source, or become
 assessment evidence. A host renders equivalent visual and semantic feedback and
 continues gameplay for every disabled, muted, unavailable or dropped result.
+
+## Collision-aware extension
+
+See [the collision-aware playback design](./collision-aware-playback.md) for shared geometry, adaptive quality, media streaming, mixer behavior and coordinated release prerequisites.

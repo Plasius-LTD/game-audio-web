@@ -8,19 +8,17 @@ import {
   type GeneratedOscillatorLike,
 } from "../src/index.js";
 
-function parameter(): GeneratedAudioParamLike & {
-  setValueAtTime: ReturnType<typeof vi.fn>;
-  exponentialRampToValueAtTime: ReturnType<typeof vi.fn>;
-} {
+function parameter() {
   return {
     value: 0,
-    setValueAtTime: vi.fn(),
-    exponentialRampToValueAtTime: vi.fn(),
-  };
+    setValueAtTime: vi.fn<GeneratedAudioParamLike["setValueAtTime"]>(),
+    exponentialRampToValueAtTime: vi.fn<GeneratedAudioParamLike["exponentialRampToValueAtTime"]>(),
+  } satisfies GeneratedAudioParamLike;
 }
 
 function createGeneratedContext() {
   const oscillators: Array<GeneratedOscillatorLike & {
+    frequency: ReturnType<typeof parameter>;
     start: ReturnType<typeof vi.fn>;
     stop: ReturnType<typeof vi.fn>;
     disconnect: ReturnType<typeof vi.fn>;
