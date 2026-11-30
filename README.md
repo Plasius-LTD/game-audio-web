@@ -169,6 +169,9 @@ Use the playback command ID as the scheduler ID. Supply
 `onVoiceEnded: ({ commandId }) => acoustics.removeEmitter(commandId)` when constructing
 the playback runtime, so natural completion, stop, disposal and cancellation remove the query work.
 Initialize the two objects before starting playback; their callbacks can close over the peer object.
+Register an emitter before submitting its unique playback command, and remove that registration if
+`execute()` returns any status other than `played`. Failed loads, expired commands and admission
+rejections need this result handling; `onVoiceEnded` is not a general command-result callback.
 Register each voice separately when several sounds share one entity emitter. If a host coalesces
 by entity ID, it must reference-count those voices. Both components expose independent `dispose()` methods.
 

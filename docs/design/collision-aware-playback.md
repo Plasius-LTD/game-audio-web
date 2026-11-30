@@ -6,7 +6,7 @@ Status: implementation candidate, 2026-11-30. Extends the existing audio runtime
 
 The browser runtime owns continuous playback, asset lifecycle and mixing. `@plasius/game-audio` owns portable commands. `@plasius/game-audio-spatial` samples the host's collision world independently and returns material attenuation. The host connects these packages using stable emitter IDs. Audio never changes authoritative collision geometry.
 
-Speech, dialogue, effects, ambience, music, System/UI and diagnostic sounds retain their existing buses. World-attached speech and effects use HRTF panning, directional cones, inverse-distance attenuation and smoothed material gain/low-pass filtering. Music, ambience beds and System/UI playback are non-positional unless the command explicitly supplies an emitter. Long tracks use media-element streaming; decoded buffers support audio-clock scheduling, repeatable loops and precise stem starts.
+Speech, dialogue, effects, ambience, music, System/UI and diagnostic sounds retain their existing buses. World-attached speech and effects use HRTF panning, directional cones, inverse-distance attenuation and smoothed material gain/low-pass filtering. Music, ambience beds and System/UI playback are non-positional unless the command explicitly supplies an emitter. Long tracks use media-element streaming; decoded buffers support repeatable loop regions and starts delayed relative to asset readiness. Independent commands do not share an absolute music transport, so synchronised stems require further host scheduling support.
 
 ## Fidelity and budgets
 
@@ -31,4 +31,4 @@ Native panners own distance attenuation. Spatial estimates passed into `applyOcc
 
 Tests cover category routing, streaming, panning/filter parameters, overlapping ducking, flag fallback, cache and voice budgets, and cancellation races. A real-browser/offline rendering check is required before claiming audible quality; mocked nodes establish graph/lifecycle correctness only. Run package tests, coverage, lint, types, build and public package checks. Coordinate the new portable command release before publishing the browser consumer. Publication remains through the approved `cd.yml` path.
 
-The current task does not authorize enabling production flags or replacing the game's active runtime. Host wiring and listening/device qualification must be recorded before those release claims.
+No production flags or active game runtime have been changed. Host wiring and listening/device qualification must be recorded before claiming a live game integration.
