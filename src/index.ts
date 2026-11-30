@@ -517,15 +517,33 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       this.#refreshMix();
       if (command.spatial) this.updateSpatial(command.commandId, command.spatial);
       source.start(this.#context.currentTime, command.offsetSeconds ?? 0);
-      if (media) await media.play();
+      if (media) await this.#startMedia(media, controller);
       return this.#captioned(command, "played", "audio-played");
     } catch {
       this.#stopMatching(voice => voice.commandId === command.commandId);
       this.#policy.release(command.commandId);
+      this.#drainQueue();
       if (controller.signal.aborted) return result(command.commandId, "stopped", "audio-load-cancelled");
       return this.#captioned(command, "failed", "audio-asset-unavailable");
     } finally {
       this.#pending.delete(command.commandId);
+    }
+  }
+
+  async #startMedia(media: WebAudioMediaLike, controller: AbortController): Promise<void> {
+    let abortListener: (() => void) | undefined;
+    const timeout = setTimeout(() => controller.abort(), this.#options.fetchTimeoutMs);
+    try {
+      const aborted = new Promise<never>((_resolve, reject) => {
+        abortListener = () => reject(new Error("GAME_AUDIO_WEB_STREAM_CANCELLED"));
+        controller.signal.addEventListener("abort", abortListener, { once: true });
+        if (controller.signal.aborted) abortListener();
+      });
+      await Promise.race([media.play(), aborted]);
+      if (controller.signal.aborted) throw new Error("GAME_AUDIO_WEB_STREAM_CANCELLED");
+    } finally {
+      clearTimeout(timeout);
+      if (abortListener) controller.signal.removeEventListener("abort", abortListener);
     }
   }
 
@@ -573,6 +591,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
           ? voice.bus === command.bus
           : true,
     );
+    this.#drainQueue();
     return result(command.commandId, "stopped", "audio-stopped", affected);
   }
 
