@@ -24,6 +24,8 @@ package. Speech serializes through a bounded queue and ducks music/ambience/SFX.
 Critical System cues also duck those categories. Master mute applies to all buses.
 Music can loop, stream through browser media elements, pause/resume, and suppress
 repeated transitions. Offset playback is supported for decoded buffers.
+Pause freezes both context processing and media-element playback positions;
+resume restarts those streams through the same bounded startup/cancellation path.
 
 Attach `spatial` from `@plasius/game-audio-spatial` and call
 `updateSpatial(commandId, estimate)` when geometry or poses change. Gain, low-pass

@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+- Preserve streamed music position by pausing and resuming media elements alongside the audio context (#48).
+
 - **Added**
   - (placeholder)
 

@@ -53,7 +53,10 @@ describe("category mixer", () => {
     expect((await runtime.execute({ ...f.play("stream", "music"), asset: { assetId: "stream", kind: "stream", uri: "/music.ogg" }, loop: true })).status).toBe("played");
     expect(media.loop).toBe(true);
     expect(media.play).toHaveBeenCalledOnce();
-    await runtime.pause(); await runtime.resume();
+    await runtime.pause();
+    expect(media.pause).toHaveBeenCalledOnce();
+    await runtime.resume();
+    expect(media.play).toHaveBeenCalledTimes(2);
     media.onended?.(new Event("ended"));
     expect(media.pause).toHaveBeenCalled();
     await runtime.dispose();

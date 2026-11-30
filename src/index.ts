@@ -331,6 +331,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   #limiter: WebAudioConnectableLike | undefined;
   #muted: boolean;
   #disposed = false;
+  #paused = false;
 
   constructor(options: CreateWebAudioRuntimeOptions) {
     this.#options = resolveOptions(options);
@@ -427,8 +428,24 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
     return { ...this.#policy.snapshot(), queuedVoices: this.#queue.size, ducked: this.#isDucked() };
   }
 
-  async pause(): Promise<void> { await this.#context?.suspend?.(); }
-  async resume(): Promise<void> { if (this.#context && !this.#disposed) await this.#context.resume(); }
+  async pause(): Promise<void> {
+    this.#paused = true;
+    for (const voice of this.#voices.values()) voice.media?.pause();
+    await this.#context?.suspend?.();
+  }
+  async resume(): Promise<void> {
+    if (!this.#context || this.#disposed) return;
+    this.#paused = false;
+    await this.#context.resume();
+    await Promise.all([...this.#voices.values()].map(async voice => {
+      if (!voice.media || this.#pending.has(voice.commandId)) return;
+      const controller = new AbortController();
+      this.#pending.set(voice.commandId, { command: voice.command, controller });
+      try { await this.#startMedia(voice.media, controller); }
+      catch { this.#stopMatching(candidate => candidate.commandId === voice.commandId); }
+      finally { this.#pending.delete(voice.commandId); }
+    }));
+  }
 
   updateSpatial(commandId: string, parameters: GameAudioSpatialParameters): void {
     if (!Number.isFinite(parameters.gain) || parameters.gain < 0 || parameters.gain > 1 || !Number.isFinite(parameters.lowPassHz) || parameters.lowPassHz < 20 || parameters.lowPassHz > 24000 || !Number.isFinite(parameters.pan) || Math.abs(parameters.pan) > 1) throw new RangeError("Invalid spatial parameters");
@@ -517,7 +534,10 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       this.#refreshMix();
       if (command.spatial) this.updateSpatial(command.commandId, command.spatial);
       source.start(this.#context.currentTime, command.offsetSeconds ?? 0);
-      if (media) await this.#startMedia(media, controller);
+      if (media) {
+        await this.#startMedia(media, controller);
+        if (this.#paused) media.pause();
+      }
       return this.#captioned(command, "played", "audio-played");
     } catch {
       this.#stopMatching(voice => voice.commandId === command.commandId);
