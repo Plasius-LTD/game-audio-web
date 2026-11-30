@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.2.1] - 2026-11-30
+
 ### Fixed
 - Bound streamed playback startup by cancellation/deadline and advance queued dialogue after predecessor loading failure (#48).
 
@@ -287,3 +301,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.1.14]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.1.14
 [0.1.15]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.1.15
 [0.2.0]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.0
+[0.2.1]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.1
