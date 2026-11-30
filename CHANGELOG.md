@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+- Published-core policy integration, TTS queue/interruptions, music streaming/loops/transport, category volume, speech/System ducking, smoothed acoustic filtering/panning, captions and remote rollback for tasks #1 and #2.
+
+### Fixed
+- Stop now cancels pending loads; mute, cancellation and deadlines are rechecked after fetch/decode, and caption observers cannot break playback cleanup.
+
 - **Added**
   - (placeholder)
 

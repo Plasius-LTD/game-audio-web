@@ -1,5 +1,43 @@
 # @plasius/game-audio-web
 
+## Category Mixer
+
+```ts
+const audio = createWebAudioRuntime({
+  featureEnabled: remoteFlags.foundation,
+  flags: remoteFlags,
+  onCaption: event => showCaption(event.caption),
+});
+await audio.activate(true); // call from a user gesture
+await audio.execute({
+  type: "play", commandId: "region-music", category: "music",
+  priority: "background", issuedAtEpochMs: Date.now(),
+  asset: { assetId: "region", kind: "stream", uri: "/audio/region.ogg" },
+  loop: true, gain: 0.2, transitionId: "region-one",
+});
+audio.setVolume("music", 0.3);
+```
+
+The runtime accepts playable TTS references (including `kind: "tts"`) from
+`@plasius/ai-speech`; synthesis and provider credentials remain outside this
+package. Speech serializes through a bounded queue and ducks music/ambience/SFX.
+Critical System cues also duck those categories. Master mute applies to all buses.
+Music can loop, stream through browser media elements, pause/resume, and suppress
+repeated transitions. Offset playback is supported for decoded buffers.
+
+Attach `spatial` from `@plasius/game-audio-spatial` and call
+`updateSpatial(commandId, estimate)` when geometry or poses change. Gain, low-pass
+and stereo pan are smoothed over 80 ms. Missing spatial node support degrades to
+gain; occlusion rollback bypasses material filtering. `setFlags` stops active,
+queued and pending playback immediately, ready for a fresh remote decision.
+`snapshot()` exposes bounded voice/queue and mixer state. Caption callbacks are
+isolated from audio lifecycle failures. `dispose()` closes resources on route exit.
+
+Decoded assets have byte/cache/voice limits and a shared fetch/decode deadline.
+Use `kind: "stream"` for long music; media fetch/codec behavior is browser-owned.
+Cross-origin streams require CORS. Pass semantic `fallback.caption` values;
+captions are presentation data and are not logged by this package.
+
 [![npm version](https://img.shields.io/npm/v/@plasius/game-audio-web.svg)](https://www.npmjs.com/package/@plasius/game-audio-web)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/Plasius-LTD/game-audio-web/ci.yml?branch=main&label=build&style=flat)](https://github.com/Plasius-LTD/game-audio-web/actions/workflows/ci.yml)
 [![coverage](https://img.shields.io/codecov/c/github/Plasius-LTD/game-audio-web)](https://codecov.io/gh/Plasius-LTD/game-audio-web)
