@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.2.0] - 2026-11-30
+
 ### Added
 - Published-core policy integration, TTS queue/interruptions, music streaming/loops/transport, category volume, speech/System ducking, smoothed acoustic filtering/panning, captions and remote rollback for tasks #1 and #2.
 
@@ -269,3 +283,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.1.13]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.1.13
 [0.1.14]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.1.14
 [0.1.15]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.1.15
+[0.2.0]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.0
