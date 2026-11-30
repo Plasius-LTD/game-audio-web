@@ -1,8 +1,14 @@
-import type {
-  GameAudioBus,
-  GameAudioCommand,
-  PlayGameAudioCommand,
-  StopGameAudioCommand,
+import {
+  createGameAudioPolicy,
+  getDefaultGameAudioBus,
+  type GameAudioPolicy,
+  type GameAudioFlags,
+  type GameAudioSpatialParameters,
+  type GameAudioMixerSnapshot,
+  type GameAudioBus,
+  type GameAudioCommand,
+  type PlayGameAudioCommand,
+  type StopGameAudioCommand,
 } from "@plasius/game-audio";
 
 export * from "./generated-game-cue-player.js";
@@ -82,14 +88,29 @@ export interface WebAudioConnectableLike {
 }
 
 export interface WebAudioGainLike extends WebAudioConnectableLike {
-  readonly gain: { value: number };
+  readonly gain: WebAudioParamLike;
 }
+export interface WebAudioParamLike { value: number; setTargetAtTime?(value: number, time: number, timeConstant: number): void; }
+export interface WebAudioFilterLike extends WebAudioConnectableLike { type: string; readonly frequency: WebAudioParamLike; }
+export interface WebAudioPannerLike extends WebAudioConnectableLike { readonly pan: WebAudioParamLike; }
 
 export interface WebAudioBufferSourceLike extends WebAudioConnectableLike {
   buffer: unknown;
+  loop?: boolean;
   onended: (() => void) | null;
-  start(when?: number): void;
+  start(when?: number, offset?: number): void;
   stop(when?: number): void;
+}
+export interface WebAudioMediaLike {
+  src: string;
+  loop: boolean;
+  currentTime: number;
+  onended: ((event: Event) => void) | null;
+  crossOrigin: string | null;
+  preload: string;
+  play(): Promise<void>;
+  pause(): void;
+  load(): void;
 }
 
 /** Minimal injectable browser surface used for deterministic package tests. */
@@ -99,6 +120,11 @@ export interface WebAudioContextLike {
   readonly destination: unknown;
   createGain(): WebAudioGainLike;
   createBufferSource(): WebAudioBufferSourceLike;
+  createBiquadFilter?(): WebAudioFilterLike;
+  createStereoPanner?(): WebAudioPannerLike;
+  suspend?(): Promise<void>;
+  createMediaElementSource?(media: WebAudioMediaLike): WebAudioConnectableLike;
+  createDynamicsCompressor?(): WebAudioConnectableLike;
   decodeAudioData(bytes: ArrayBuffer): Promise<unknown>;
   resume(): Promise<void>;
   close(): Promise<void>;
@@ -124,6 +150,8 @@ export interface WebAudioActivationResult {
 }
 
 export type WebAudioCommandStatus =
+  | "deferred"
+  | "duplicate"
   | "played"
   | "stopped"
   | "disabled"
@@ -144,12 +172,14 @@ export interface WebAudioCommandResult {
 export interface CreateWebAudioRuntimeOptions {
   /** Result of the host's stored feature-flag evaluation. */
   readonly featureEnabled: boolean;
+  readonly flags?: GameAudioFlags;
   readonly muted?: boolean;
   readonly maximumVoices?: number;
   readonly maximumCachedAssets?: number;
   readonly maximumAssetBytes?: number;
   readonly fetchTimeoutMs?: number;
   readonly contextFactory?: () => WebAudioContextLike;
+  readonly mediaFactory?: () => WebAudioMediaLike;
   readonly fetchAsset?: (uri: string, signal: AbortSignal) => Promise<ArrayBuffer>;
   readonly onCaption?: (event: WebAudioCaptionEvent) => void;
   readonly now?: () => number;
@@ -159,6 +189,12 @@ export interface WebAudioRuntime {
   activate(hasUserActivation: boolean): Promise<WebAudioActivationResult>;
   execute(command: GameAudioCommand): Promise<WebAudioCommandResult>;
   setMuted(muted: boolean): void;
+  setVolume(bus: GameAudioBus, volume: number): void;
+  setFlags(flags: GameAudioFlags): void;
+  updateSpatial(commandId: string, parameters: GameAudioSpatialParameters): void;
+  snapshot(): GameAudioMixerSnapshot & { readonly queuedVoices: number; readonly ducked: boolean };
+  pause(): Promise<void>;
+  resume(): Promise<void>;
   stopAll(): number;
   dispose(): Promise<void>;
 }
@@ -167,6 +203,12 @@ interface Voice {
   readonly commandId: string;
   readonly bus: GameAudioBus;
   readonly source: WebAudioBufferSourceLike;
+  readonly gain: WebAudioGainLike;
+  readonly filter?: WebAudioFilterLike;
+  readonly panner?: WebAudioPannerLike;
+  readonly command: PlayGameAudioCommand;
+  spatial?: GameAudioSpatialParameters;
+  readonly media?: WebAudioMediaLike;
 }
 
 interface ResolvedOptions {
@@ -176,6 +218,7 @@ interface ResolvedOptions {
   readonly maximumAssetBytes: number;
   readonly fetchTimeoutMs: number;
   readonly contextFactory: () => WebAudioContextLike;
+  readonly mediaFactory: () => WebAudioMediaLike;
   readonly fetchAsset: (uri: string, signal: AbortSignal) => Promise<ArrayBuffer>;
   readonly onCaption?: (event: WebAudioCaptionEvent) => void;
   readonly now: () => number;
@@ -232,6 +275,7 @@ function resolveOptions(options: CreateWebAudioRuntimeOptions): ResolvedOptions 
     ),
     fetchTimeoutMs: boundedInteger(options.fetchTimeoutMs, 5_000, 100, 10_000),
     contextFactory: options.contextFactory ?? defaultContextFactory,
+    mediaFactory: options.mediaFactory ?? (() => new Audio()),
     fetchAsset: options.fetchAsset ?? defaultFetchAsset,
     ...(options.onCaption === undefined ? {} : { onCaption: options.onCaption }),
     now: options.now ?? Date.now,
@@ -249,11 +293,16 @@ function result(
 
 function validCommand(command: GameAudioCommand): boolean {
   return identifierPattern.test(command.commandId)
+    && (command.type === "play" || command.type === "stop")
     && Number.isFinite(command.issuedAtEpochMs)
     && (
       command.deadlineEpochMs === undefined
       || Number.isFinite(command.deadlineEpochMs)
-    );
+    ) && (command.type === "stop" || (
+      (command.offsetSeconds === undefined || (Number.isFinite(command.offsetSeconds) && command.offsetSeconds >= 0))
+      && (command.fadeSeconds === undefined || (Number.isFinite(command.fadeSeconds) && command.fadeSeconds >= 0 && command.fadeSeconds <= 30))
+      && (command.spatial === undefined || (Number.isFinite(command.spatial.gain) && command.spatial.gain >= 0 && command.spatial.gain <= 1 && Number.isFinite(command.spatial.lowPassHz) && command.spatial.lowPassHz >= 20 && command.spatial.lowPassHz <= 24000 && Number.isFinite(command.spatial.pan) && Math.abs(command.spatial.pan) <= 1))
+    ));
 }
 
 function validAssetUri(uri: string): boolean {
@@ -272,14 +321,22 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   readonly #options: ResolvedOptions;
   readonly #voices = new Map<string, Voice>();
   readonly #buffers = new Map<string, unknown>();
+  readonly #pending = new Map<string, { command: PlayGameAudioCommand; controller: AbortController }>();
+  readonly #queue = new Map<string, PlayGameAudioCommand>();
+  readonly #policy: GameAudioPolicy;
+  #flags: GameAudioFlags;
+  #volumes: Partial<Record<GameAudioBus, number>> = {};
   #context: WebAudioContextLike | undefined;
   #masterGain: WebAudioGainLike | undefined;
+  #limiter: WebAudioConnectableLike | undefined;
   #muted: boolean;
   #disposed = false;
 
   constructor(options: CreateWebAudioRuntimeOptions) {
     this.#options = resolveOptions(options);
     this.#muted = options.muted ?? false;
+    this.#flags = { ...options.flags, foundation: options.featureEnabled };
+    this.#policy = createGameAudioPolicy({ flags: this.#flags, maximumVoices: this.#options.maximumVoices, muted: this.#muted });
   }
 
   async activate(hasUserActivation: boolean): Promise<WebAudioActivationResult> {
@@ -287,7 +344,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       return { status: "disposed", reasonCode: "audio-runtime-disposed" };
     }
     const plan = planWebAudioRuntime({
-      featureEnabled: this.#options.featureEnabled,
+      featureEnabled: this.#flags.foundation === true,
       hasUserActivation,
       muted: this.#muted,
     });
@@ -305,7 +362,9 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
         this.#context = this.#options.contextFactory();
         this.#masterGain = this.#context.createGain();
         this.#masterGain.gain.value = this.#muted ? 0 : 1;
-        this.#masterGain.connect(this.#context.destination);
+        this.#limiter = this.#context.createDynamicsCompressor?.();
+        this.#masterGain.connect(this.#limiter ?? this.#context.destination);
+        this.#limiter?.connect(this.#context.destination);
       }
       if (this.#context.state === "suspended" || this.#context.state === "interrupted") {
         await this.#context.resume();
@@ -319,11 +378,11 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   async execute(command: GameAudioCommand): Promise<WebAudioCommandResult> {
     if (this.#disposed) return result(command.commandId, "disposed", "audio-runtime-disposed");
     if (!validCommand(command)) return result(command.commandId, "failed", "invalid-audio-command");
-    if (!this.#options.featureEnabled) return result(command.commandId, "disabled", "game-audio-foundation-disabled");
+    if (command.type === "stop") return this.#stop(command);
+    if (!this.#flags.foundation) return this.#captioned(command, "disabled", "game-audio-foundation-disabled");
     if (command.deadlineEpochMs !== undefined && command.deadlineEpochMs < this.#options.now()) {
       return result(command.commandId, "expired", "audio-command-deadline-expired");
     }
-    if (command.type === "stop") return this.#stop(command);
     if (this.#muted) return this.#captioned(command, "muted", "audio-muted");
     if (!this.#context || !this.#masterGain) {
       return this.#captioned(
@@ -332,18 +391,60 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
         "browser-user-activation-required",
       );
     }
-    if (this.#voices.size >= this.#options.maximumVoices) {
-      return this.#captioned(command, "dropped-limit", "audio-voice-limit");
+    const plan = this.#policy.plan(command, this.#options.now());
+    if (plan.status === "deferred") {
+      if (this.#queue.size >= 32) return this.#captioned(command, "dropped-limit", "audio-queue-limit");
+      this.#queue.set(command.commandId, command);
+      return this.#captioned(command, "deferred", "audio-speech-queued");
     }
+    if (plan.status !== "ready") {
+      const status = plan.status === "limited" || plan.status === "cooldown" ? "dropped-limit" : plan.status === "invalid" ? "failed" : plan.status;
+      return this.#captioned(command, status, `audio-${plan.status}`);
+    }
+    for (const id of plan.cancelCommandIds) this.#stopMatching(voice => voice.commandId === id);
     return this.#play(command);
   }
 
   setMuted(muted: boolean): void {
     this.#muted = muted;
+    this.#policy.setMuted(muted);
     if (this.#masterGain) this.#masterGain.gain.value = muted ? 0 : 1;
   }
 
+  setVolume(bus: GameAudioBus, volume: number): void {
+    this.#policy.setVolume(bus, volume);
+    this.#volumes[bus] = volume;
+    this.#refreshMix();
+  }
+
+  setFlags(flags: GameAudioFlags): void {
+    this.#flags = { ...flags };
+    this.#policy.setFlags(flags);
+    this.stopAll();
+  }
+
+  snapshot(): GameAudioMixerSnapshot & { queuedVoices: number; ducked: boolean } {
+    return { ...this.#policy.snapshot(), queuedVoices: this.#queue.size, ducked: this.#isDucked() };
+  }
+
+  async pause(): Promise<void> { await this.#context?.suspend?.(); }
+  async resume(): Promise<void> { if (this.#context && !this.#disposed) await this.#context.resume(); }
+
+  updateSpatial(commandId: string, parameters: GameAudioSpatialParameters): void {
+    if (!Number.isFinite(parameters.gain) || parameters.gain < 0 || parameters.gain > 1 || !Number.isFinite(parameters.lowPassHz) || parameters.lowPassHz < 20 || parameters.lowPassHz > 24000 || !Number.isFinite(parameters.pan) || Math.abs(parameters.pan) > 1) throw new RangeError("Invalid spatial parameters");
+    const voice = this.#voices.get(commandId);
+    if (!voice || !this.#context) return;
+    voice.spatial = parameters;
+    const enabled = this.#flags.sfxOcclusion === true;
+    this.#setParameter(voice.gain.gain, this.#voiceVolume(voice) * (enabled ? parameters.hardClipped ? 0 : parameters.gain : 1));
+    if (voice.filter) this.#setParameter(voice.filter.frequency, enabled ? parameters.lowPassHz : 20000);
+    if (voice.panner) this.#setParameter(voice.panner.pan, parameters.pan);
+  }
+
   stopAll(): number {
+    this.#queue.clear();
+    for (const [id, pending] of this.#pending) { pending.controller.abort(); this.#policy.release(id); }
+    this.#pending.clear();
     return this.#stopMatching(() => true);
   }
 
@@ -353,6 +454,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
     this.stopAll();
     this.#buffers.clear();
     this.#masterGain?.disconnect();
+    this.#limiter?.disconnect();
     const context = this.#context;
     this.#context = undefined;
     this.#masterGain = undefined;
@@ -370,46 +472,84 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       !identifierPattern.test(command.asset.assetId)
       || command.asset.uri === undefined
       || !validAssetUri(command.asset.uri)
-      || command.asset.kind === "tts"
     ) {
+      this.#policy.release(command.commandId);
       return this.#captioned(command, "failed", "invalid-or-unsupported-audio-asset");
     }
+    const controller = new AbortController();
+    this.#pending.set(command.commandId, { command, controller });
     try {
-      const buffer = await this.#loadBuffer(command);
+      const streaming = command.asset.kind === "stream";
+      const buffer = streaming ? undefined : await this.#loadBuffer(command, controller);
       if (this.#disposed || !this.#context || !this.#masterGain) {
+        this.#policy.release(command.commandId);
         return result(command.commandId, "disposed", "audio-runtime-disposed");
       }
+      if (controller.signal.aborted) { this.#policy.release(command.commandId); return result(command.commandId, "stopped", "audio-load-cancelled"); }
+      if (this.#muted) { this.#policy.release(command.commandId); return this.#captioned(command, "muted", "audio-muted"); }
+      if (command.deadlineEpochMs !== undefined && command.deadlineEpochMs <= this.#options.now()) { this.#policy.release(command.commandId); return this.#captioned(command, "expired", "audio-command-deadline-expired"); }
       if (this.#voices.size >= this.#options.maximumVoices) {
         return this.#captioned(command, "dropped-limit", "audio-voice-limit");
       }
-      const source = this.#context.createBufferSource();
-      const bus = command.bus ?? "sfx";
+      const media = streaming ? this.#options.mediaFactory() : undefined;
+      let source: WebAudioBufferSourceLike;
+      if (media) {
+        if (!this.#context.createMediaElementSource) throw new Error("GAME_AUDIO_STREAM_UNAVAILABLE");
+        media.crossOrigin = "anonymous"; media.preload = "none"; media.src = command.asset.uri!;
+        const mediaNode = this.#context.createMediaElementSource(media);
+        source = { buffer: undefined, onended: null, connect: destination => mediaNode.connect(destination), disconnect: () => mediaNode.disconnect(), start: () => {}, stop: () => { media.pause(); media.src = ""; media.load(); } };
+        media.onended = () => source.onended?.();
+        media.loop = command.loop ?? false;
+        media.currentTime = command.offsetSeconds ?? 0;
+      } else source = this.#context.createBufferSource();
+      const bus = command.bus ?? getDefaultGameAudioBus(command.category);
       source.buffer = buffer;
-      source.connect(this.#masterGain);
+      source.loop = command.loop ?? false;
+      const gain = this.#context.createGain();
+      const filter = command.spatial ? this.#context.createBiquadFilter?.() : undefined;
+      const panner = command.spatial ? this.#context.createStereoPanner?.() : undefined;
+      let tail: WebAudioConnectableLike = source;
+      if (filter) { filter.type = "lowpass"; tail.connect(filter); tail = filter; }
+      if (panner) { tail.connect(panner); tail = panner; }
+      tail.connect(gain); gain.connect(this.#masterGain);
       source.onended = () => this.#releaseVoice(command.commandId);
-      this.#voices.set(command.commandId, { commandId: command.commandId, bus, source });
-      source.start(0);
+      this.#voices.set(command.commandId, { commandId: command.commandId, bus, source, gain, command, ...(media ? { media } : {}), ...(command.spatial ? { spatial: command.spatial } : {}), ...(filter ? { filter } : {}), ...(panner ? { panner } : {}) });
+      this.#refreshMix();
+      if (command.spatial) this.updateSpatial(command.commandId, command.spatial);
+      source.start(this.#context.currentTime, command.offsetSeconds ?? 0);
+      if (media) await media.play();
       return this.#captioned(command, "played", "audio-played");
     } catch {
+      this.#stopMatching(voice => voice.commandId === command.commandId);
+      this.#policy.release(command.commandId);
+      if (controller.signal.aborted) return result(command.commandId, "stopped", "audio-load-cancelled");
       return this.#captioned(command, "failed", "audio-asset-unavailable");
+    } finally {
+      this.#pending.delete(command.commandId);
     }
   }
 
-  async #loadBuffer(command: PlayGameAudioCommand): Promise<unknown> {
+  async #loadBuffer(command: PlayGameAudioCommand, controller: AbortController): Promise<unknown> {
     const uri = command.asset.uri as string;
     const key = `${command.asset.assetId}:${command.asset.contentHash ?? "no-hash"}:${uri}`;
     const cached = this.#buffers.get(key);
     if (cached !== undefined) return cached;
-    const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.#options.fetchTimeoutMs);
+    let abortListener: (() => void) | undefined;
     try {
-      const bytes = await this.#options.fetchAsset(uri, controller.signal);
+      const aborted = new Promise<never>((_resolve, reject) => {
+        abortListener = () => reject(new Error("GAME_AUDIO_WEB_LOAD_CANCELLED"));
+        controller.signal.addEventListener("abort", abortListener, { once: true });
+        if (controller.signal.aborted) abortListener();
+      });
+      const bytes = await Promise.race([this.#options.fetchAsset(uri, controller.signal), aborted]);
       if (!(bytes instanceof ArrayBuffer) || bytes.byteLength > this.#options.maximumAssetBytes) {
         throw new Error("GAME_AUDIO_WEB_ASSET_TOO_LARGE");
       }
       const context = this.#context;
       if (!context) throw new Error("GAME_AUDIO_WEB_CONTEXT_UNAVAILABLE");
-      const decoded = await context.decodeAudioData(bytes.slice(0));
+      const decoded = await Promise.race([context.decodeAudioData(bytes.slice(0)), aborted]);
+      if (controller.signal.aborted || this.#disposed) throw new Error("GAME_AUDIO_WEB_LOAD_CANCELLED");
       if (this.#buffers.size >= this.#options.maximumCachedAssets) {
         const oldest = this.#buffers.keys().next().value as string | undefined;
         if (oldest !== undefined) this.#buffers.delete(oldest);
@@ -418,10 +558,14 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       return decoded;
     } finally {
       clearTimeout(timeout);
+      if (abortListener) controller.signal.removeEventListener("abort", abortListener);
     }
   }
 
   #stop(command: StopGameAudioCommand): WebAudioCommandResult {
+    const matches = (candidate: PlayGameAudioCommand) => command.targetCommandId !== undefined ? candidate.commandId === command.targetCommandId : command.bus !== undefined ? (candidate.bus ?? getDefaultGameAudioBus(candidate.category)) === command.bus : true;
+    for (const [id, pending] of this.#pending) if (matches(pending.command)) { pending.controller.abort(); this.#policy.release(id); }
+    for (const [id, queued] of this.#queue) if (matches(queued)) this.#queue.delete(id);
     const affected = this.#stopMatching((voice) =>
       command.targetCommandId !== undefined
         ? voice.commandId === command.targetCommandId
@@ -438,14 +582,18 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       if (!predicate(voice)) continue;
       affected += 1;
       this.#voices.delete(voice.commandId);
+      this.#policy.release(voice.commandId);
       voice.source.onended = null;
+      if (voice.media) voice.media.onended = null;
       try {
         voice.source.stop(0);
       } catch {
         // A naturally-ended source is already stopped.
       }
       voice.source.disconnect();
+      voice.gain.disconnect(); voice.filter?.disconnect(); voice.panner?.disconnect();
     }
+    this.#refreshMix();
     return affected;
   }
 
@@ -453,8 +601,39 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
     const voice = this.#voices.get(commandId);
     if (!voice) return;
     this.#voices.delete(commandId);
+    this.#policy.release(commandId);
     voice.source.onended = null;
+    if (voice.media) { voice.media.onended = null; voice.media.pause(); voice.media.src = ""; voice.media.load(); }
     voice.source.disconnect();
+    voice.gain.disconnect(); voice.filter?.disconnect(); voice.panner?.disconnect();
+    this.#refreshMix();
+    this.#drainQueue();
+  }
+
+  #drainQueue(): void {
+    const next = this.#queue.entries().next().value;
+    if (!next || this.#disposed || this.#muted) return;
+    this.#queue.delete(next[0]);
+    void this.execute(next[1]);
+  }
+
+  #isDucked(): boolean { return [...this.#voices.values()].some(voice => voice.bus === "tts" || voice.bus === "dialogue" || (voice.bus === "system" && voice.command.priority === "critical")); }
+
+  #voiceVolume(voice: Voice): number {
+    const duck = this.#isDucked() && ["music", "ambient", "sfx"].includes(voice.bus) ? 0.25 : 1;
+    return (voice.command.gain ?? 1) * (this.#volumes.master ?? 1) * (voice.bus === "master" ? 1 : this.#volumes[voice.bus] ?? 1) * duck;
+  }
+
+  #setParameter(parameter: WebAudioParamLike, value: number): void {
+    if (parameter.setTargetAtTime && this.#context) parameter.setTargetAtTime(value, this.#context.currentTime, 0.08);
+    else parameter.value = value;
+  }
+
+  #refreshMix(): void {
+    for (const voice of this.#voices.values()) {
+      const spatial = voice.spatial;
+      this.#setParameter(voice.gain.gain, this.#voiceVolume(voice) * (spatial && this.#flags.sfxOcclusion ? spatial.hardClipped ? 0 : spatial.gain : 1));
+    }
   }
 
   #captioned(
@@ -462,11 +641,11 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
     status: WebAudioCommandStatus,
     reasonCode: string,
   ): WebAudioCommandResult {
-    this.#options.onCaption?.({
+    try { this.#options.onCaption?.({
       commandId: command.commandId,
       status,
-      caption: `Audio ${command.asset.assetId}`,
-    });
+      caption: command.fallback?.caption ?? `Audio ${command.asset.assetId}`,
+    }); } catch { /* Host observers cannot break playback lifecycle. */ }
     return result(command.commandId, status, reasonCode, status === "played" ? 1 : 0);
   }
 }
