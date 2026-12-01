@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Add typed mixer/snapshot commands, stable authored music/ambience layers,
+  bounded native-device operations and selective feature rollback (#53, #55).
+- Apply shared critical ducking, distance/spread/trusted-room sends and strict
+  opt-in content-free telemetry (#2, #54; core telemetry Story #893).
+
 - **Added**
   - (placeholder)
 
