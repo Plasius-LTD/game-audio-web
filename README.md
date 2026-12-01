@@ -1,5 +1,9 @@
 # @plasius/game-audio-web
 
+Transport honors the latest pause/resume intent: a delayed resume cannot reopen
+output after a newer pause. Overlapping asynchronous mixer commands fail with
+`audio-mixer-update-busy`; callers can submit again after the active update ends.
+
 ## Complete Mixer And Authored Music
 
 `execute()` accepts core `pause`, `resume`, `update-bus` and `update-snapshot`

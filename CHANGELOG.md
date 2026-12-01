@@ -6,6 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- Preserve newer pause intent across delayed resume completion and reject
+  overlapping asynchronous mixer transactions instead of reordering preferences (#55).
+
 - **Added**
   - (placeholder)
 

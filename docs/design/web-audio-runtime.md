@@ -14,6 +14,11 @@
 
 ### Complete portable runtime (Stories 890, 893, 895, 896, 2557)
 
+Transport operations carry a local intent revision so stale resume completion
+cannot reopen output after a newer pause. Asynchronous mixer command transactions
+reject overlapping updates with a bounded busy result rather than queueing or
+reordering preference mutations.
+
 The released core reducer validates mixer commands atomically before native
 effects. Named snapshots are idempotent. Native resume/suspend/close operations
 have finite deadlines and retain their in-flight slot when an underlying browser
