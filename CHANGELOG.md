@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+- **Added**
+  - (placeholder)
+
+- **Changed**
+  - (placeholder)
+
+- **Fixed**
+  - (placeholder)
+
+- **Security**
+  - (placeholder)
+
+## [0.3.0] - 2026-12-01
+
 - Add typed mixer/snapshot commands, stable authored music/ambience layers,
   bounded native-device operations and selective feature rollback (#53, #55).
 - Apply shared critical ducking, distance/spread/trusted-room sends and strict
@@ -325,3 +339,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 [0.2.0]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.0
 [0.2.1]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.1
 [0.2.2]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.2.2
+[0.3.0]: https://github.com/Plasius-LTD/game-audio-web/releases/tag/v0.3.0
