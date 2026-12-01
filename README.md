@@ -1,5 +1,44 @@
 # @plasius/game-audio-web
 
+## Complete Mixer And Authored Music
+
+`execute()` accepts core `pause`, `resume`, `update-bus` and `update-snapshot`
+commands as well as play/stop. Successful preference commands return `updated`;
+invalid snapshots do not partially change preferences. Repeated snapshot IDs are
+idempotent. `nativeTimeoutMs` defaults to 2000 (100..10000); unavailable native
+operations fail closed, and ignored promises retain their in-flight slot.
+
+```ts
+await runtime.setMusicState({
+  stateId: "forest-day", regionId: "forest", transitionSeconds: 1,
+  layers: [
+    { layerId: "score", asset: { assetId: "forest-score", kind: "stream", uri: "/score.ogg" } },
+    { layerId: "birds", bus: "ambient", gain: 0.3,
+      asset: { assetId: "forest-birds", kind: "stream", uri: "/birds.ogg" } },
+  ],
+});
+```
+
+At most eight authored layers run within the configured global voice bound.
+Unchanged live layers retain their source and position; missing/ended layers can
+retry. Overlapping transitions reject rather than queue. `transitionSeconds`
+smooths new/replaced layers; `stop.fadeSeconds` bounds delayed cleanup to 30s.
+Critical gameplay, System warnings and speech use the shared core ducking policy.
+
+Spatial parameters accept `distanceGain`, `spread`, `reverbSend`. Occlusion-off
+keeps distance/pan, disables filtering/wet sends, and preserves unaffected voices.
+Spread narrows stereo pan, not physically exact diffraction. Optional
+`roomImpulseResponse` is a trusted host-decoded AudioBuffer (max 10s, two channels,
+1,920,000 samples). Both dry/wet paths use the master gate/limiter. No external
+worklet or provider code is loaded.
+
+Optional `onTelemetry` receives only core-whitelisted content-free events.
+`includeSpeechTelemetryMetadata: true` explicitly permits bounded opaque
+utterance/voice-profile IDs and language, never transcripts, URLs or positions.
+Observer failures cannot interrupt playback. See the
+[runtime design](docs/design/web-audio-runtime.md) and
+[ADR 0003](docs/adrs/adr-0003-complete-portable-runtime.md).
+
 ## Category Mixer
 
 ```ts
