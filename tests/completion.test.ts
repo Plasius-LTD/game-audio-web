@@ -17,6 +17,21 @@ function fixture(options: Partial<CreateWebAudioRuntimeOptions> = {}) {
 afterEach(() => vi.useRealTimers());
 
 describe("complete browser contracts", () => {
+  it("does not let a delayed resume reopen output after a newer pause", async () => {
+    const f = fixture(); await f.runtime.activate(true); await f.runtime.pause();
+    let finish!: () => void; f.context.resume = () => new Promise<void>(resolve => { finish = resolve; });
+    const resume = f.runtime.resume(); await f.runtime.pause(); finish(); await resume;
+    expect(f.runtime.snapshot().paused).toBe(true); expect(f.nodes[0]?.gain.value).toBe(0);
+    await f.runtime.dispose();
+  });
+  it("rejects overlapping asynchronous mixer transactions instead of reordering preferences", async () => {
+    const f = fixture(); await f.runtime.activate(true); let finish!: () => void;
+    f.context.suspend = () => new Promise<void>(resolve => { finish = resolve; });
+    const base = { category: "system" as const, priority: "normal" as const, issuedAtEpochMs: 100 };
+    const pending = f.runtime.execute({ ...base, type: "pause", commandId: "first" });
+    expect((await f.runtime.execute({ ...base, type: "update-bus", commandId: "second", bus: "music", volume: 0.2 })).status).toBe("failed");
+    finish(); expect((await pending).status).toBe("updated"); await f.runtime.dispose();
+  });
   it("bounds native activation, retains ignored work capacity and cancels on disposal", async () => {
     vi.useFakeTimers();
     const f = fixture({ nativeTimeoutMs: 100 }); f.context.state = "suspended";

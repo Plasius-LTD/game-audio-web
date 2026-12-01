@@ -370,6 +370,8 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   readonly #lifetime = new AbortController();
   readonly #layers = new Map<string, { commandId: string; identity: string }>();
   #musicBusy = false;
+  #mixerBusy = false;
+  #transportGeneration = 0;
   #musicGeneration = 0;
   #snapshotId: string | undefined;
   #flags: GameAudioFlags;
@@ -499,6 +501,8 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   async #applyMixer(command: GameAudioMixerCommand): Promise<WebAudioCommandResult> {
     if (this.#flags.foundation !== true) return result(command.commandId, "disabled", "game-audio-foundation-disabled");
     if (command.deadlineEpochMs !== undefined && command.deadlineEpochMs <= this.#options.now()) return result(command.commandId, "expired", "audio-command-deadline-expired");
+    if (this.#mixerBusy) return result(command.commandId, "failed", "audio-mixer-update-busy");
+    this.#mixerBusy = true;
     try {
       const previous = this.snapshot();
       const next = reduceGameAudioMixerSnapshot(previous, command);
@@ -509,6 +513,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       this.#snapshotId = next.snapshotId;
       return result(command.commandId, "updated", "audio-mixer-updated");
     } catch { return result(command.commandId, "failed", "audio-mixer-update-unavailable"); }
+    finally { this.#mixerBusy = false; }
   }
 
   #enabled(command: PlayGameAudioCommand): boolean {
@@ -550,6 +555,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   }
 
   async pause(): Promise<void> {
+    this.#transportGeneration += 1;
     this.#paused = true;
     this.#gateOutput();
     for (const voice of this.#voices.values()) voice.media?.pause();
@@ -557,7 +563,9 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
   }
   async resume(): Promise<void> {
     if (!this.#context || this.#disposed) return;
+    const generation = ++this.#transportGeneration;
     await this.#native.run("resume", () => this.#context!.resume(), this.#lifetime.signal);
+    if (generation !== this.#transportGeneration || this.#disposed) return;
     await Promise.all([...this.#voices.values()].map(async voice => {
       if (!voice.media || this.#pending.has(voice.commandId)) return;
       const controller = new AbortController();
@@ -566,7 +574,7 @@ class BrowserWebAudioRuntime implements WebAudioRuntime {
       catch { this.#stopMatching(candidate => candidate.commandId === voice.commandId); }
       finally { this.#pending.delete(voice.commandId); }
     }));
-    if (this.#disposed) return;
+    if (this.#disposed || generation !== this.#transportGeneration) return;
     this.#paused = false;
     this.#gateOutput();
   }
