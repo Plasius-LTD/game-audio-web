@@ -99,6 +99,6 @@
     "node": ">=24"
   },
   "dependencies": {
-    "@plasius/game-audio": "^0.3.1"
+    "@plasius/game-audio": "^0.3.2"
   }
 }
